@@ -169,7 +169,7 @@ def _reflect_recommendations(
         "  5. The description is UNAMBIGUOUS: a comparison like \"Do A rate "
         "X higher than B?\" is ambiguous (\"than B\" could be misread as the "
         "object being rated, not the group). Descriptions must disambiguate "
-        "with a clarifier, e.g. \"Do A rate X higher than B DO?\" or "
+        "with a clarifier, e.g. \"Do A rate X higher than B do?\" or "
         "\"A versus B: who rates X higher?\". Ambiguous comparisons rank "
         "LOWER than unambiguous ones; if a description cannot be read "
         "either way correctly, treat it as unreasonable.\n"

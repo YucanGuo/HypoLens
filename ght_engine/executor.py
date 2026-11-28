@@ -407,8 +407,8 @@ class GHTExecutor:
             Sampling ratios expressed as % of total nodes, e.g. [5].
             Defaults to [5] (a single ratio).  Ignored when ``mode="full"``.
         num_samples : int
-            Number of independent samples drawn (repeats), used for
-            confidence-interval / p-value averaging.
+            Number of independent samples drawn (repeats), with individual
+            p-values and an overall decision based on majority voting.
         seed : str
             Base random seed.
         alpha : float
@@ -423,7 +423,7 @@ class GHTExecutor:
 
             * ``"sample"`` *(default)* — sampling approximation only.  Skips the
               full-graph pattern match and t-test; returns ``sampling_results``
-              with CI / p-value, and ``ground_truth`` = null (except that μ is
+              with per-repeat CIs / p-values, and ``ground_truth`` = null (except that μ is
               still computed when ``TEST ... = mu``).
             * ``"full"`` — full-graph exact result only.  Skips sampling;
               returns ``ground_truth`` (full-graph t-test verdict) and
@@ -630,7 +630,6 @@ class GHTExecutor:
                 avg_sample_mean = round(sum(args.sample_means) / len(args.sample_means), 4) if args.sample_means else None
                 ci_lower  = round(sum(args.CI["lower"]) / len(args.CI["lower"]), 4) if args.CI["lower"] else None
                 ci_upper  = round(sum(args.CI["upper"]) / len(args.CI["upper"]), 4) if args.CI["upper"] else None
-                p_value   = round(sum(args.p_value) / len(args.p_value), 4) if args.p_value else None
                 avg_sampling_time = round(sum(repeat_times) / len(repeat_times), 2) if repeat_times else 0.0
 
                 ratio_reports.append({
@@ -642,7 +641,6 @@ class GHTExecutor:
                     "hypothesis_results":  [bool(r) if r is not None else None for r in sample_bools],
                     "accuracy":            accuracy_out,
                     "confidence_interval": {"lower": ci_lower, "upper": ci_upper},
-                    "avg_p_value":         p_value,
                     "avg_sampling_time_seconds": avg_sampling_time,
                     "elapsed_seconds":     elapsed,
                     "repeats":             repeats,
@@ -650,7 +648,7 @@ class GHTExecutor:
                 acc_str = "N/A" if accuracy_out is None else accuracy_out
                 report(
                     f"  -> {pct}% done in {elapsed}s: accuracy={acc_str}, "
-                    f"CI=({ci_lower}, {ci_upper}), p-value={p_value}."
+                    f"CI=({ci_lower}, {ci_upper})."
                 )
 
         total_time = round(time.time() - args.overall_time + gt_time + load_time, 2)
@@ -665,11 +663,9 @@ class GHTExecutor:
         # verdict.  In "full" mode the primary verdict is the full-graph
         # t-test result.
         sampling_verdict_accept: bool | None = None
-        sampling_verdict_p: float | None = None
         sampling_vote: dict[str, int] | None = None
         if ratio_reports:
             first = ratio_reports[0]
-            sampling_verdict_p = first["avg_p_value"]
             # Majority vote over the per-repeat hypothesis_results list.
             # None entries (p-value NaN) are ignored.
             outcomes = [r for r in (first.get("hypothesis_results") or []) if r is not None]
@@ -690,7 +686,7 @@ class GHTExecutor:
             primary_vote = None
         else:
             primary_accept = sampling_verdict_accept
-            primary_p = sampling_verdict_p
+            primary_p = None  # Majority voting has no overall p-value.
             primary_source = "sampling"
             primary_vote = sampling_vote
 

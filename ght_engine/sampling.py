@@ -144,13 +144,9 @@ def sample_graph(args, graph, result_list, time_used_list, sampler_type):
         args.logger.info("no valid upper CI")
         args.time_result[args.ratio].append(-1)
 
-    if len(args.p_value) > 0:
-        args.time_result[args.ratio].append(
-            round(sum(args.p_value) / len(args.p_value), 2)
-        )
-    else:
-        args.logger.info("no valid p-value")
-        args.time_result[args.ratio].append(-1)
+    # There is no aggregate p-value across repeated tests. Keep the legacy
+    # results-row slot empty while retaining the individual args.p_value values.
+    args.time_result[args.ratio].append(None)
 
     return result_list, time_used_list
 

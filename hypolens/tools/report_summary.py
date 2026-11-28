@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from decimal import Decimal, ROUND_HALF_UP
+from math import floor, isfinite
+
 
 def build_report_summary(report: dict) -> str:
     """Build a compact, human-readable text snapshot of a GHT execution report.
@@ -34,12 +37,15 @@ def build_report_summary(report: dict) -> str:
         f"Comparison:        sample_mean {comp} {rhs_label}",
         f"Test mode:         {report.get('mode')}",
         f"Graph size:        {gs.get('num_nodes')} nodes / {gs.get('num_edges')} edges",
-        f"Total time:        {report.get('total_time_seconds')}s",
         "",
         f"Result:            H0 {verdict_txt}",
     ]
-    if v.get("p_value") is not None:
-        lines.append(f"p-value:           {v['p_value']}")
+    # A p-value belongs to one test, never to the majority vote of samples.
+    full_graph_p = gt.get("p_value")
+    if report.get("mode") == "full" and full_graph_p is None:
+        full_graph_p = v.get("p_value")
+    if report.get("mode") in ("full", "compare") and full_graph_p is not None:
+        lines.append(f"Full-graph p-value: {full_graph_p}")
     if v.get("vote"):
         lines.append(f"Vote:              {v['vote']}")
     if gt:
@@ -65,25 +71,27 @@ def build_report_summary(report: dict) -> str:
         lines.append(f"Sampling ratio:    {sr.get('sampling_percent')}%")
         lines.append(f"Accuracy:          {sr.get('accuracy')}")
 
-    # ── execution time (full-graph exact vs. sampling) ──────────────────────
-    # Mirrors the "Execution Time" row in the UI so the summary can comment on
-    # the efficiency trade-off between exact and sampled execution.
-    gt_time    = gt.get("compute_time_seconds")
-    samp_total = sr.get("elapsed_seconds")
-    samp_runs  = sr.get("num_samples")
-    samp_avg   = sr.get("avg_sampling_time_seconds")
-    if gt_time is not None:
-        lines.append(f"Full-graph exact time: {gt_time}s")
-    if samp_total is not None and samp_runs:
-        per_run = (round(float(samp_avg), 2) if samp_avg is not None
-                   else round(float(samp_total) / float(samp_runs), 2))
-        lines.append(
-            f"Sampling time:     {per_run}s/run "
-            f"({samp_total}s total, {samp_runs} runs)"
-        )
-        if gt_time and per_run > 0:
-            lines.append(
-                f"Sampling speedup:  {round(float(gt_time) / per_run, 1)}x "
-                f"faster than full-graph exact"
-            )
+    # Match the visible Execution Time row. Its comparison uses one
+    # sampling run, averaged across repeats, and one full-graph pass.
+    mode = report.get("mode")
+    exact_time = gt.get("compute_time_seconds")
+    if mode in ("full", "compare") and exact_time is not None:
+        timing = f"Execution Time: Full-graph exact {exact_time:g} s"
+        if mode == "compare":
+            per_run = sr.get("avg_sampling_time_seconds")
+            if per_run is None and sr.get("elapsed_seconds") is not None and sr.get("num_samples"):
+                # Match the UI fallback rounding for nonnegative durations.
+                scaled = sr["elapsed_seconds"] / sr["num_samples"] * 100
+                per_run = floor(scaled + 0.5) / 100
+            if per_run is not None:
+                timing += f" vs Sampling {per_run:g} s/run"
+                if per_run > 0:
+                    speedup = exact_time / per_run
+                    if isfinite(speedup) and speedup > 1:
+                        # Match JavaScript toFixed(1), including halfway cases.
+                        display_speedup = Decimal.from_float(speedup).quantize(
+                            Decimal("0.1"), rounding=ROUND_HALF_UP
+                        )
+                        timing += f" ({display_speedup}x faster per sampling run)"
+        lines.append(timing)
     return "\n".join(str(x) for x in lines)

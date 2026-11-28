@@ -1494,46 +1494,6 @@ pre code {
   margin-top: 4px;
   color: var(--text);
 }
-/* "How to read the p-value" hint — a small ⓘ icon whose tooltip explains the
-   H0 inversion, so "p = 0.9 → Accepted" is not misread as a failed test. */
-.exec-ai-info {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  margin-left: 4px;
-  color: var(--accent2);
-  font-size: .82rem;
-  font-weight: 700;
-  cursor: help;
-  vertical-align: baseline;
-}
-.exec-ai-tip {
-  position: absolute;
-  top: calc(100% + 7px);
-  right: 0;
-  width: 250px;
-  padding: 8px 10px;
-  font-size: .76rem;
-  font-weight: 400;
-  line-height: 1.45;
-  text-align: left;
-  white-space: normal;
-  color: var(--text);
-  background: var(--surface3);
-  border: 1px solid var(--border-hi);
-  border-radius: 5px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, .28);
-  opacity: 0;
-  visibility: hidden;
-  transition: opacity .12s;
-  pointer-events: none;
-  z-index: 50;
-}
-.exec-ai-info:hover .exec-ai-tip,
-.exec-ai-info:focus .exec-ai-tip {
-  opacity: 1;
-  visibility: visible;
-}
 /* keyword badges — colored background pills for result / status words */
 .exec-ai-item .kw-pos {
   color: var(--green); background: var(--green-dim);
@@ -3361,7 +3321,6 @@ function renderGHTExecutionResult(report) {
   // "Interpretation" line calls the LLM.
   const _v2    = report.verdict || {};
   const _aH0   = _v2.accept_h0;
-  const _pVal  = _v2.p_value;
   const _vote  = _v2.vote || null;
   const _fgRef = _v2.full_graph || null;
   const _gt2   = report.ground_truth || null;
@@ -3375,28 +3334,18 @@ function renderGHTExecutionResult(report) {
   // 1. Hypothesis Result
   const vWord = _aH0 === true ? "Accepted" : _aH0 === false ? "Rejected" : "Inconclusive";
   const vCls  = _aH0 === true ? "pos" : _aH0 === false ? "neg" : "warn";
-  const vDesc = _aH0 === true ? "the data supports the stated hypothesis"
-              : _aH0 === false ? "the data does not support the stated hypothesis"
+  const vDesc = _aH0 === true ? "Insufficient evidence to reject the hypothesis"
+              : _aH0 === false ? "Sufficient evidence to reject the hypothesis"
               : "the result could not be determined";
   const b1 = `✅ <strong>Hypothesis Result:</strong> ${_kw(vWord, vCls)}. ${vDesc}.`;
 
-  // 2. Statistical Significance — compact "p = val < threshold (descriptor)".
-  // p < 0.05 → reject side (evidence against); p ≥ 0.05 → accept side (supported).
-  // Always show the concrete p value AND its relation to the 0.05 boundary.
-  let sigDesc, sigCls, pStr;
-  if (_pVal == null)              { sigDesc = "unavailable";                    sigCls = "warn"; pStr = "N/A"; }
-  else if (_pVal < 0.001)         { sigDesc = "very strong evidence against";    sigCls = "neg";  pStr = `p = ${_pVal} < 0.001`; }
-  else if (_pVal < 0.01)          { sigDesc = "strong evidence against";        sigCls = "neg";  pStr = `p = ${_pVal} < 0.01`; }
-  else if (_pVal < 0.05)          { sigDesc = "sufficient evidence to reject";   sigCls = "neg";  pStr = `p = ${_pVal} < 0.05`; }
-  else if (_pVal < 0.2)           { sigDesc = "weakly supported";                sigCls = "warn"; pStr = `p = ${_pVal} ≥ 0.05`; }
-  else if (_pVal < 0.4)           { sigDesc = "marginally supported";            sigCls = "warn"; pStr = `p = ${_pVal} ≥ 0.05`; }
-  else if (_pVal < 0.6)           { sigDesc = "moderately supported";            sigCls = "pos";  pStr = `p = ${_pVal} ≥ 0.05`; }
-  else if (_pVal < 0.8)           { sigDesc = "supported";                       sigCls = "pos";  pStr = `p = ${_pVal} ≥ 0.05`; }
-  else if (_pVal < 0.95)          { sigDesc = "strongly supported";              sigCls = "pos";  pStr = `p = ${_pVal} ≥ 0.05`; }
-  else                            { sigDesc = "very strongly supported";         sigCls = "pos";  pStr = `p = ${_pVal} ≥ 0.05`; }
-  const _pTip = `<span class="exec-ai-info" tabindex="0" role="note"
-      aria-label="How to read the p-value"><span class="exec-ai-tip">Your hypothesis is the null hypothesis here, so a larger p-value means stronger support.</span>ⓘ</span>`;
-  const b2 = `📊 <strong>Statistical Significance:</strong> ${_kw(pStr, "num")} (${_kw(sigDesc, sigCls)}).${_pTip}`;
+  // 2. Only the full-graph test has an overall p-value. Sampling uses
+  //    majority voting; individual p-values remain in the per-sample table.
+  const fullGraphP = (report.mode === "full" || report.mode === "compare")
+    ? (_gt2?.p_value ?? _fgRef?.p_value ?? (report.mode === "full" ? _v2.p_value : null))
+    : null;
+  const b2 = fullGraphP == null ? ""
+    : `<strong>Full-graph p-value:</strong> ${_kw(`p = ${fullGraphP}`, "num")}.`;
 
   // 3. Observed Evidence (sample mean vs threshold)
   const smAvg = _means2.length ? (_means2.reduce((a,b)=>a+b,0)/_means2.length).toFixed(4) : null;
@@ -3424,7 +3373,8 @@ function renderGHTExecutionResult(report) {
   let b4 = "";
   if (_vote && _vote.total) {
     const w = _aH0 ? _vote.accept : _vote.reject;
-    b4 = `🗳️ <strong>Sampling Consensus:</strong> ${_kw(String(w), "num")} of ${_kw(String(_vote.total), "num")} subgraphs supported the hypothesis.`;
+    const action = _aH0 ? "did not reject" : "rejected";
+    b4 = `🗳️ <strong>Sampling Consensus:</strong> ${_kw(String(w), "num")} of ${_kw(String(_vote.total), "num")} subgraphs ${action} the hypothesis.`;
   }
   if (perSampleHtml) {
     b4 += perSampleHtml;
@@ -3494,7 +3444,7 @@ function renderGHTExecutionResult(report) {
   }
 
   // Visible: Hypothesis Result + LLM Conclusion strung together as one
-  // explicit output for non-experts. Collapsed: Statistical Significance,
+  // explicit output for non-experts. Collapsed: Full-graph p-value,
   // Observed Evidence, Sampling Consensus, Sampling vs. Ground Truth,
   // Execution Time.
   // Deleted: Ground-Truth Reference, Execution Profile.
