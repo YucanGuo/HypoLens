@@ -41,7 +41,7 @@ datasets/
 
 ## ⚙️ 3. LLM Configuration
 
-HypoLens supports LLM services that provide an OpenAI-compatible Chat Completions API. We use `deepseek-chat` for result interpretation and the LLM-based recommendation strategy.
+HypoLens supports LLM services that provide an OpenAI-compatible Chat Completions API. We use `deepseek-flash` for result interpretation and the LLM-based recommendation strategy.
 
 Set the base URL, model name, and API key for your service before starting HypoLens:
 

@@ -43,6 +43,8 @@ for p in [str(_PROJECT_ROOT), str(_HYPOLENS)]:
 
 from flask import Flask, Response, jsonify, redirect, render_template, request, stream_with_context, url_for
 
+from hypolens.llm import DEFAULT_DEEPSEEK_MODEL
+
 from hypolens.tools.report_summary import build_report_summary
 
 app = Flask(__name__, template_folder="templates", static_folder="static")
@@ -379,7 +381,7 @@ def api_summarize():
     import os as _os
     api_key  = _os.getenv("LLM_API_KEY", "")
     base_url = _os.getenv("LLM_BASE_URL", "https://api.deepseek.com/v1")
-    model    = _os.getenv("LLM_MODEL", "deepseek-chat")
+    model    = _os.getenv("LLM_MODEL", DEFAULT_DEEPSEEK_MODEL)
     if not api_key:
         return jsonify({"error": "LLM not configured (set LLM_API_KEY environment variable)"}), 503
 
@@ -389,12 +391,13 @@ def api_summarize():
         prompt = (
             "You are a statistical analyst. Given the hypothesis-test result "
             "below, write a concise INSIGHTFUL conclusion (2-4 sentences, "
-            "max ~80 words) that goes beyond restating the result. The "
+            "max ~100 words) that goes beyond restating the result. The "
             "audience is a non-expert who wants to understand what the result "
             "MEANS in practice.\n\n"
             "Your conclusion should:\n"
-            "  1. State the practical takeaway (is the hypothesis supported? "
-            "What does the graph pattern mean?).\n"
+            "  1. State the practical takeaway (Is the hypothesis accepted/rejected? "
+            "What does the graph pattern mean? "
+            "NEVER use the word \"support\"; say \"accept\" or \"reject\".).\n"
             "  2. Comment on the STRENGTH of the evidence — is the sample mean "
             "comfortably above/below the threshold, or is it a close call?\n"
             "  3. If sampling was used, note whether the sampling-based "
@@ -419,22 +422,24 @@ def api_summarize():
             "  * So scipy's t-test asks: 'is the data consistent with H0 "
             "(the user's claim)?'\n"
             "  * p >= 0.05  → fail to reject H0 → the hypothesis is "
-            "ACCEPTED / SUPPORTED by the data.\n"
+            "ACCEPTED by the data.\n"
             "  * p <  0.05  → reject H0 → the hypothesis is REJECTED.\n"
-            "  * A HIGHER p-value means STRONGER support (p = 1 is the "
-            "strongest possible support).\n"
+            "  * A HIGHER p-value means STRONGER acceptance (p = 1 is the "
+            "strongest possible acceptance).\n"
             "This is the opposite of the usual 'small p = significant = "
             "effect exists' convention, because here the user's claim IS "
             "the null, not the alternative. Do NOT re-interpret the p-value "
             "yourself — follow the result line below. Your conclusion MUST "
             "be consistent with it: if result = accepted, the data "
-            "supports the claim; if result = rejected, it does not.\n\n"
+            "accepts the claim; if result = rejected, it does not.\n\n"
             f"--- Test Result ---\n{report_text}\n--- End ---"
         )
         summary = client.chat([system_msg("You are a helpful statistics assistant who explains hypothesis-test results with practical insight."),
                                user_msg(prompt)],
                               max_tokens=256, temperature=0.4)
         client.close()
+        print(prompt)
+        print(summary)
         return jsonify({"summary": summary.strip()})
     except Exception as exc:  # noqa: BLE001
         return jsonify({"error": f"LLM call failed: {exc}"}), 502
@@ -488,7 +493,7 @@ def api_recommend():
         return _rules_payload("LLM not configured; showing rule-based recommendations.")
 
     recommender = LLMRecommender(
-        model=_os.getenv("LLM_MODEL", "deepseek-chat"),
+        model=_os.getenv("LLM_MODEL", DEFAULT_DEEPSEEK_MODEL),
         api_key=api_key,
         base_url=_os.getenv("LLM_BASE_URL", "https://api.deepseek.com/v1"),
     )
@@ -517,7 +522,7 @@ def _parse_args():
     ap.add_argument("--base-url",    default=None,
                     help="LLM API base URL. Default: https://api.deepseek.com/v1")
     ap.add_argument("--model",       default=None,
-                    help="LLM model name. Default: deepseek-chat")
+                    help=f"LLM model name. Default: {DEFAULT_DEEPSEEK_MODEL}")
     return ap.parse_args()
 
 

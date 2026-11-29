@@ -368,7 +368,7 @@ class LLMRecommender:
             "group doing the rating. When a description compares two groups/roles, "
             "disambiguate it explicitly:\n"
             "     - Add the auxiliary \"do\": \"Do students rate Sci-Fi movies "
-            "higher than K-12 students DO?\"\n"
+            "higher than K-12 students do?\"\n"
             "     - Or use versus phrasing: \"Students versus K-12 students: who "
             "rates Sci-Fi movies higher?\"\n"
             "     - When both sides are within ONE subject, keep the object "

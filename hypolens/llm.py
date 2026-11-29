@@ -21,11 +21,14 @@ LLM_BASE_URL    : server base URL
                   · DeepSeek      : https://api.deepseek.com/v1
                   · OpenAI        : https://api.openai.com/v1
 LLM_API_KEY     : API key (leave unset for local vllm)
-LLM_MODEL       : model name (auto-detected for vllm; required for remote APIs
-                  unless passed explicitly, e.g. "deepseek-chat")
+LLM_MODEL       : model name (auto-detected for vllm, defaults to
+                  "deepseek-flash" for DeepSeek, required for other remote APIs)
 LLM_TIMEOUT     : request timeout in seconds  (default: 120)
 LLM_MAX_TOKENS  : default max_tokens          (default: 16384)
 LLM_TEMPERATURE : default sampling temperature (default: 0.0)
+LLM_THINKING    : "enabled" | "disabled" | "" (omit the field).
+                  Defaults to "disabled" for DeepSeek's API. Other providers
+                  receive no thinking field unless explicitly configured.
 
 Quick examples
 --------------
@@ -36,13 +39,13 @@ client = LLMClient()
 client = LLMClient(
     api_key  = "sk-...",
     base_url = "https://api.deepseek.com/v1",
-    model    = "deepseek-chat",
+    model    = "deepseek-flash",
 )
 
 # Via environment variables
 export LLM_API_KEY=sk-...
 export LLM_BASE_URL=https://api.deepseek.com/v1
-export LLM_MODEL=deepseek-chat
+export LLM_MODEL=deepseek-flash
 client = LLMClient()
 """
 
@@ -50,8 +53,11 @@ from __future__ import annotations
 
 import os
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
+
+DEFAULT_DEEPSEEK_MODEL = "deepseek-flash"
 
 # ── defaults ───────────────────────────────────────────────────────────────────
 
@@ -60,6 +66,7 @@ _API_KEY     = os.getenv("LLM_API_KEY",     "")          # empty → local vllm
 _TIMEOUT     = float(os.getenv("LLM_TIMEOUT",     "120"))
 _MAX_TOKENS  = int(os.getenv("LLM_MAX_TOKENS",    "16384"))
 _TEMPERATURE = float(os.getenv("LLM_TEMPERATURE", "0.0"))
+
 
 
 # ── message helpers ────────────────────────────────────────────────────────────
@@ -85,8 +92,8 @@ class LLMClient:
     model : str | None
         Model name.
         · vllm    : auto-detected from /v1/models if None.
-        · Remote  : must be set (e.g. "deepseek-chat", "gpt-4o").
-          Falls back to LLM_MODEL env var.
+        · Remote  : falls back to LLM_MODEL, then to deepseek-flash for the
+          DeepSeek API. Other remote APIs require a model.
     api_key : str | None
         API key for remote providers.  If None, falls back to LLM_API_KEY env
         var.  Empty string / not set → local vllm (no Authorization header).
@@ -98,6 +105,10 @@ class LLMClient:
         Default token budget for each generation call.
     temperature : float
         Default sampling temperature.
+    thinking : str | None
+        "disabled" or "enabled" sends ``"thinking": {"type": ...}``.
+        None reads LLM_THINKING, defaulting to disabled for DeepSeek.
+        An empty string omits the field.
     """
 
     def __init__(
@@ -108,11 +119,16 @@ class LLMClient:
         timeout:     float      = _TIMEOUT,
         max_tokens:  int        = _MAX_TOKENS,
         temperature: float      = _TEMPERATURE,
+        thinking:    str | None = None,
     ) -> None:
         self.base_url    = base_url.rstrip("/")
         self.timeout     = timeout
         self.max_tokens  = max_tokens
         self.temperature = temperature
+        is_deepseek = urlsplit(self.base_url).hostname == "api.deepseek.com"
+        if thinking is None:
+            thinking = os.getenv("LLM_THINKING", "disabled" if is_deepseek else "")
+        self.thinking = thinking.strip().lower()
 
         # Resolve API key (param > env > empty)
         resolved_key = api_key if api_key is not None else _API_KEY
@@ -132,6 +148,8 @@ class LLMClient:
             env_model = os.getenv("LLM_MODEL", "")
             if env_model:
                 self.model = env_model
+            elif self._is_remote and is_deepseek:
+                self.model = DEFAULT_DEEPSEEK_MODEL
             elif not self._is_remote:
                 # Local vllm: auto-detect
                 self.model = self._detect_model()
@@ -183,6 +201,8 @@ class LLMClient:
         }
         if stop:
             payload["stop"] = stop
+        if self.thinking in ("enabled", "disabled"):
+            payload["thinking"] = {"type": self.thinking}
         payload.update(kwargs)
 
         resp = self._http.post(
